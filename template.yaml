@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  drone-inspection-backend
+  SAM Template for Vecros drone inspection backend
+
+Globals:
+  Function:
+    Timeout: 10
+    Runtime: python3.12
+    MemorySize: 256
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref DroneInspectionTable
+        BUCKET_NAME: !Ref InspectionImagesBucket
+  Api:
+    Cors:
+      AllowMethods: "'GET,POST,OPTIONS'"
+      AllowHeaders: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+      AllowOrigin: "'*'"
+
+Resources:
+  # --------------------------------------------------------
+  # DYNAMODB TABLE
+  # --------------------------------------------------------
+  DroneInspectionTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # --------------------------------------------------------
+  # S3 BUCKET
+  # --------------------------------------------------------
+  InspectionImagesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - '*'
+            AllowedMethods:
+              - PUT
+            AllowedOrigins:
+              - '*'
+            MaxAge: 3600
+
+  # --------------------------------------------------------
+  # LAMBDA FUNCTIONS
+  # --------------------------------------------------------
+  CreateWarehouseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.create_warehouse.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DroneInspectionTable
+      Events:
+        CreateWarehouseApi:
+          Type: Api
+          Properties:
+            Path: /warehouses
+            Method: post
+
+  CreateDroneFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.create_drone.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DroneInspectionTable
+      Events:
+        CreateDroneApi:
+          Type: Api
+          Properties:
+            Path: /warehouses/{warehouse_id}/drones
+            Method: post
+
+  CreateInspectionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.create_inspection.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DroneInspectionTable
+      Events:
+        CreateInspectionApi:
+          Type: Api
+          Properties:
+            Path: /inspections
+            Method: post
+
+  ListInspectionsByWarehouseFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.list_inspections_by_warehouse.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DroneInspectionTable
+      Events:
+        ListInspectionsByWarehouseApi:
+          Type: Api
+          Properties:
+            Path: /warehouses/{warehouse_id}/inspections
+            Method: get
+
+  ListInspectionsByDroneFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.list_inspections_by_drone.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DroneInspectionTable
+      Events:
+        ListInspectionsByDroneApi:
+          Type: Api
+          Properties:
+            Path: /drones/{drone_id}/inspections
+            Method: get
+
+  GenerateUploadUrlFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.generate_upload_url.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DroneInspectionTable
+        - S3CrudPolicy:
+            BucketName: !Ref InspectionImagesBucket
+      Events:
+        GenerateUploadUrlApi:
+          Type: Api
+          Properties:
+            Path: /inspections/{inspection_id}/images/upload-url
+            Method: post
+
+  ListImagesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src.handlers.list_images.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DroneInspectionTable
+      Events:
+        ListImagesApi:
+          Type: Api
+          Properties:
+            Path: /inspections/{inspection_id}/images
+            Method: get
+
+Outputs:
+  ApiEndpoint:
+    Description: "API Gateway endpoint URL for Prod stage"
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/"
